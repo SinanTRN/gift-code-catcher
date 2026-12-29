@@ -103,7 +103,7 @@
         Oyuncular <span class="tab-count" id="tabPlayersCount">0</span>
       </button>
       <button class="tab" data-tab="matrix" role="tab" aria-selected="false">
-        Kod × Oyuncu Matrisi <span class="tab-count" id="tabCodesCount">0</span>
+        Hediye Kodları <span class="tab-count" id="tabCodesCount">0</span>
       </button>
       <button class="tab" data-tab="runs" role="tab" aria-selected="false">Çalışma Geçmişi</button>
     </nav>
@@ -222,7 +222,7 @@
         </div>
       </section>
 
-      <!-- 3. KOD × OYUNCU MATRİSİ -->
+      <!-- 3. HEDİYE KODLARI -->
       <section id="tab-matrix" class="tab-panel">
         <div class="toolbar">
           <div class="toolbar-left">
@@ -234,17 +234,23 @@
               <option value="has_issues">Sorunlu / Tekrar Bekleyenler</option>
               <option value="legacy">Eski (Legacy) Kodlar</option>
             </select>
+            <select id="matrixPlayerFilter" class="select-sm">
+              <option value="all">Tüm Oyuncular</option>
+            </select>
           </div>
-          <div class="toolbar-right legend">
-            <span class="pill pill-success">✅ Başarılı</span>
-            <span class="pill pill-info">ℹ️ Kullanılmış</span>
-            <span class="pill pill-warn">⏳ Tekrar/Hız Limiti</span>
-            <span class="pill pill-purple">🚫 Şart Uygun Değil</span>
-            <span class="pill pill-danger">❌ Hatalı</span>
+          <div class="toolbar-right">
+            <div class="segmented" role="group" aria-label="Görünüm">
+              <button type="button" id="btnViewCards" class="seg-btn active">Kartlar</button>
+              <button type="button" id="btnViewMatrix" class="seg-btn">Matris</button>
+            </div>
           </div>
         </div>
 
-        <div class="card">
+        <div id="codesCardsWrap" class="codes-cards-list">
+          <div class="empty-state">Kodlar yükleniyor…</div>
+        </div>
+
+        <div id="matrixCardContainer" class="card hidden">
           <div id="matrixTableWrap" class="table-wrap matrix-wrap">
             <div class="empty-state">Matris yükleniyor…</div>
           </div>

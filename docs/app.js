@@ -45,7 +45,21 @@
     loading: false,
     pollTimer: null,
     activeDetail: null,
+    codesViewMode: "cards",
+    expandedCodes: new Set(),
   };
+
+  function renderStatChips({ success = 0, used = 0, pending = 0, failed = 0, emptyText = "Kayıt yok" } = {}) {
+    const chips = [];
+    if (success > 0) chips.push(`<span class="stat-chip sc-success"><span class="dot"></span>${success} Başarılı</span>`);
+    if (used > 0) chips.push(`<span class="stat-chip sc-used"><span class="dot"></span>${used} Kullanılmış</span>`);
+    if (pending > 0) chips.push(`<span class="stat-chip sc-pending"><span class="dot"></span>${pending} Bekleyen</span>`);
+    if (failed > 0) chips.push(`<span class="stat-chip sc-failed"><span class="dot"></span>${failed} Hata</span>`);
+    if (!chips.length) {
+      chips.push(`<span class="stat-chip sc-muted"><span class="dot"></span>${esc(emptyText)}</span>`);
+    }
+    return `<div class="stat-chips">${chips.join("")}</div>`;
+  }
 
   // ---------- Helpers ----------
   function esc(str) {
@@ -515,7 +529,7 @@
     }
 
     wrap.innerHTML = `
-      <table>
+      <table class="desktop-table">
         <thead>
           <tr>
             <th>Aktif</th>
@@ -545,14 +559,12 @@
                   <button type="button" class="copy-id" data-copy="${esc(p.player_id)}" title="ID kopyala">${esc(p.player_id)}</button>
                 </td>
                 <td><span class="pill pill-info">S${esc(p.state || "?")}</span></td>
-                <td>
-                  <span class="small mono">✅ ${ps.success} · ℹ️ ${ps.used} · ⏳ ${ps.pending} · ❌ ${ps.failed}</span>
-                </td>
+                <td>${renderStatChips({ ...ps, emptyText: "Henüz deneme yok" })}</td>
                 <td>
                   <div class="btn-row">
-                    <button type="button" class="btn btn-secondary btn-xs" data-catchup="${esc(p.player_id)}" title="Sitedeki aktif kodları bu hesap için dene">🎁 Aktif Kodlar</button>
-                    <button type="button" class="btn btn-secondary btn-xs" data-edit-player="${esc(p.player_id)}">✏️ Düzenle</button>
-                    <button type="button" class="btn btn-danger-outline btn-xs" data-delete-player="${esc(p.player_id)}">🗑 Sil</button>
+                    <button type="button" class="btn btn-secondary btn-xs" data-catchup="${esc(p.player_id)}" title="Sitedeki aktif kodları bu hesap için dene">Aktif Kodlar</button>
+                    <button type="button" class="btn btn-secondary btn-xs" data-edit-player="${esc(p.player_id)}">Düzenle</button>
+                    <button type="button" class="btn btn-danger-outline btn-xs" data-delete-player="${esc(p.player_id)}">Sil</button>
                   </div>
                 </td>
               </tr>
@@ -560,6 +572,35 @@
           }).join("")}
         </tbody>
       </table>
+      <div class="mobile-card-list">
+        ${filtered.map((p) => {
+          const ps = stats.perPlayer[p.player_id] || { success: 0, used: 0, pending: 0, failed: 0 };
+          return `
+            <div class="m-card">
+              <div class="m-card-top">
+                <div>
+                  <strong>${esc(p.nickname)}</strong>
+                  <span class="pill pill-info" style="margin-left:6px">S${esc(p.state || "?")}</span>
+                </div>
+                <label class="switch" title="${p.active !== false ? "Aktif" : "Pasif"}">
+                  <input type="checkbox" ${p.active !== false ? "checked" : ""} data-toggle-active="${esc(p.player_id)}" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="m-card-meta">
+                <button type="button" class="copy-id" data-copy="${esc(p.player_id)}" title="ID kopyala">ID: ${esc(p.player_id)}</button>
+                ${p.note ? `<span>${esc(p.note)}</span>` : ""}
+              </div>
+              <div>${renderStatChips({ ...ps, emptyText: "Henüz deneme yok" })}</div>
+              <div class="m-card-actions">
+                <button type="button" class="btn btn-secondary btn-xs" data-catchup="${esc(p.player_id)}">Aktif Kodlar</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-edit-player="${esc(p.player_id)}">Düzenle</button>
+                <button type="button" class="btn btn-danger-outline btn-xs" data-delete-player="${esc(p.player_id)}">Sil</button>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
     `;
 
     wrap.querySelectorAll("[data-copy]").forEach((btn) => {
@@ -624,13 +665,34 @@
   }
 
   function renderMatrix(stats) {
+    // Oyuncu filtresi seçenekleri
+    const playerFilterEl = document.getElementById("matrixPlayerFilter");
+    const prevPlayer = playerFilterEl.value;
+    playerFilterEl.innerHTML = `<option value="all">Tüm Oyuncular (${state.players.length})</option>` +
+      state.players.map((p) => `<option value="${esc(p.player_id)}">${esc(p.nickname)} (S${esc(p.state)})</option>`).join("");
+    if (prevPlayer === "all" || state.players.some((p) => p.player_id === prevPlayer)) {
+      playerFilterEl.value = prevPlayer;
+    }
+
     const q = (document.getElementById("matrixSearch").value || "").trim().toLowerCase();
     const filter = document.getElementById("matrixFilter").value;
+    const selectedPid = playerFilterEl.value;
 
-    const filtered = state.codes.filter((item) => {
+    // Detaylı kayıtlı ve sitede aktif kodları en üstte sırala
+    const sortedCodes = [...state.codes].sort((a, b) => {
+      const aHas = (stats.redemptionMap.get(a.code)?.size || 0) > 0;
+      const bHas = (stats.redemptionMap.get(b.code)?.size || 0) > 0;
+      if (aHas !== bHas) return aHas ? -1 : 1;
+      if (!!a.on_site !== !!b.on_site) return a.on_site ? -1 : 1;
+      return String(b.last_seen_at || b.first_seen_at || "").localeCompare(String(a.last_seen_at || a.first_seen_at || ""));
+    });
+
+    const filtered = sortedCodes.filter((item) => {
       if (q && !item.code.toLowerCase().includes(q)) return false;
       const cellMap = stats.redemptionMap.get(item.code);
-      const resValues = cellMap ? [...cellMap.values()] : [];
+      const resValues = cellMap
+        ? (selectedPid === "all" ? [...cellMap.values()] : (cellMap.has(selectedPid) ? [cellMap.get(selectedPid)] : []))
+        : [];
       if (filter === "tracked" && resValues.length === 0) return false;
       if (filter === "on_site" && !item.on_site) return false;
       if (filter === "legacy" && item.source !== "legacy") return false;
@@ -643,22 +705,241 @@
       return true;
     });
 
+    const cardsWrap = document.getElementById("codesCardsWrap");
+    const matrixContainer = document.getElementById("matrixCardContainer");
+    const isCards = state.codesViewMode === "cards";
+
+    cardsWrap.classList.toggle("hidden", !isCards);
+    matrixContainer.classList.toggle("hidden", isCards);
+    document.getElementById("btnViewCards").classList.toggle("active", isCards);
+    document.getElementById("btnViewMatrix").classList.toggle("active", !isCards);
+
+    const visiblePlayers = selectedPid === "all"
+      ? state.players
+      : state.players.filter((p) => p.player_id === selectedPid);
+
+    if (isCards) {
+      if (!filtered.length) {
+        cardsWrap.innerHTML = `<div class="card"><div class="empty-state">Bu filtreye uyan hediye kodu bulunamadı.</div></div>`;
+        return;
+      }
+
+      // İlk yüklemede en yeni detaylı kodu otomatik açık bırak ki hemen faydalı görünsün
+      if (state.expandedCodes.size === 0) {
+        const firstTracked = filtered.find((c) => (stats.redemptionMap.get(c.code)?.size || 0) > 0);
+        if (firstTracked) state.expandedCodes.add(firstTracked.code);
+      }
+
+      cardsWrap.innerHTML = filtered.map((item) => {
+        const cellMap = stats.redemptionMap.get(item.code) || new Map();
+        const expanded = state.expandedCodes.has(item.code);
+
+        const successPlayers = [];
+        const usedPlayers = [];
+        const problemItems = [];
+        const untestedPlayers = [];
+
+        for (const p of visiblePlayers) {
+          const r = cellMap.get(p.player_id);
+          if (!r) {
+            untestedPlayers.push(p);
+          } else if (r.status === "success") {
+            successPlayers.push({ p, r });
+          } else if (r.status === "used" || r.status === "same_type") {
+            usedPlayers.push({ p, r });
+          } else {
+            problemItems.push({ p, r });
+          }
+        }
+
+        const pendingCnt = problemItems.filter(({ r }) => r.retry_pending || ["rate_limit", "unknown", "error"].includes(r.status)).length;
+        const failedCnt = problemItems.length - pendingCnt;
+        const total = visiblePlayers.length || 1;
+        const pctS = (successPlayers.length / total) * 100;
+        const pctU = (usedPlayers.length / total) * 100;
+        const pctP = (pendingCnt / total) * 100;
+        const pctF = (failedCnt / total) * 100;
+        const hasTracked = successPlayers.length + usedPlayers.length + problemItems.length > 0;
+
+        let bodyHtml = "";
+        if (expanded) {
+          const sections = [];
+
+          if (problemItems.length) {
+            sections.push(`
+              <div>
+                <div class="code-group-label">Kullanılamayan / Sorunlu Hesaplar (${problemItems.length})</div>
+                <div class="code-issue-rows">
+                  ${problemItems.map(({ p, r }) => {
+                    const info = STATUS_INFO[r.status] || STATUS_INFO.unknown;
+                    return `
+                      <div class="code-issue-row">
+                        <div style="min-width:0;flex:1;">
+                          <div>
+                            <strong>${esc(p.nickname)}</strong>
+                            <span class="pill ${info.pill}" style="margin-left:6px">${esc(info.label)}</span>
+                            ${r.retry_pending ? `<span class="pill pill-warn" style="margin-left:4px">Tekrar Sırada</span>` : ""}
+                          </div>
+                          <div class="small muted" style="margin-top:3px">${esc(r.reason || "—")}</div>
+                          ${r.raw_message ? `<div class="small mono" style="color:#fde68a;margin-top:2px;word-break:break-word">${esc(r.raw_message.slice(0, 140))}</div>` : ""}
+                        </div>
+                        <div class="btn-row">
+                          <button type="button" class="btn btn-secondary btn-xs" data-cell="${esc(item.code)}|${esc(p.player_id)}">Detay</button>
+                          <button type="button" class="btn btn-primary btn-xs" data-retry-cell="${esc(item.code)}|${esc(p.player_id)}">Tekrar Dene</button>
+                        </div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              </div>
+            `);
+          }
+
+          if (successPlayers.length) {
+            sections.push(`
+              <div>
+                <div class="code-group-label">Başarılı (${successPlayers.length})</div>
+                <div class="player-chip-grid">
+                  ${successPlayers.map(({ p }) => `
+                    <button type="button" class="player-status-chip st-success" data-cell="${esc(item.code)}|${esc(p.player_id)}">
+                      <span class="dot"></span>${esc(p.nickname)}
+                    </button>
+                  `).join("")}
+                </div>
+              </div>
+            `);
+          }
+
+          if (usedPlayers.length) {
+            sections.push(`
+              <div>
+                <div class="code-group-label">Zaten Kullanılmış (${usedPlayers.length})</div>
+                <div class="player-chip-grid">
+                  ${usedPlayers.map(({ p }) => `
+                    <button type="button" class="player-status-chip st-used" data-cell="${esc(item.code)}|${esc(p.player_id)}">
+                      <span class="dot"></span>${esc(p.nickname)}
+                    </button>
+                  `).join("")}
+                </div>
+              </div>
+            `);
+          }
+
+          if (untestedPlayers.length) {
+            sections.push(`
+              <div>
+                <div class="code-group-label">Kayıt Yok / Denenmedi (${untestedPlayers.length})</div>
+                <div class="player-chip-grid">
+                  ${untestedPlayers.map((p) => `
+                    <button type="button" class="player-status-chip st-untested" data-cell="${esc(item.code)}|${esc(p.player_id)}" title="Tıklayıp bu hesap için deneyebilirsiniz">
+                      <span class="dot"></span>${esc(p.nickname)}
+                    </button>
+                  `).join("")}
+                </div>
+              </div>
+            `);
+          }
+
+          bodyHtml = `<div class="code-card-body">${sections.join("")}</div>`;
+        }
+
+        return `
+          <div class="code-card ${expanded ? "is-expanded" : ""}">
+            <div class="code-card-head" data-toggle-code="${esc(item.code)}">
+              <div class="code-card-left">
+                <div class="code-card-title">
+                  <span class="code-name">${esc(item.code)}</span>
+                  ${item.on_site ? `<span class="pill pill-success">Sitede Aktif</span>` : ""}
+                  ${item.source === "legacy" && !hasTracked ? `<span class="pill pill-muted">Eski Kayıt</span>` : ""}
+                </div>
+                <div class="small muted">
+                  ${item.last_seen_at || item.first_seen_at ? formatDate(item.last_seen_at || item.first_seen_at) : "Geçmiş kod"}
+                </div>
+              </div>
+              <div class="code-card-right">
+                ${renderStatChips({
+                  success: successPlayers.length,
+                  used: usedPlayers.length,
+                  pending: pendingCnt,
+                  failed: failedCnt,
+                  emptyText: "Henüz denenmedi",
+                })}
+                <button type="button" class="btn btn-secondary btn-xs" data-rerun-code="${esc(item.code)}" title="Tüm aktif hesaplarda tekrar dene">Tümüne Dene</button>
+                <span class="chevron">▼</span>
+              </div>
+            </div>
+            ${hasTracked ? `
+              <div class="code-progress">
+                ${pctS ? `<span class="seg-s" style="width:${pctS}%"></span>` : ""}
+                ${pctU ? `<span class="seg-u" style="width:${pctU}%"></span>` : ""}
+                ${pctP ? `<span class="seg-p" style="width:${pctP}%"></span>` : ""}
+                ${pctF ? `<span class="seg-f" style="width:${pctF}%"></span>` : ""}
+              </div>
+            ` : ""}
+            ${bodyHtml}
+          </div>
+        `;
+      }).join("");
+
+      cardsWrap.querySelectorAll("[data-toggle-code]").forEach((head) => {
+        head.onclick = (e) => {
+          if (e.target.closest("button")) return;
+          const code = head.dataset.toggleCode;
+          if (state.expandedCodes.has(code)) state.expandedCodes.delete(code);
+          else state.expandedCodes.add(code);
+          renderMatrix(computeStats());
+        };
+      });
+
+      cardsWrap.querySelectorAll("[data-cell]").forEach((btn) => {
+        btn.onclick = () => {
+          const [code, pid] = btn.dataset.cell.split("|");
+          openDetailModal(code, pid);
+        };
+      });
+
+      cardsWrap.querySelectorAll("[data-retry-cell]").forEach((btn) => {
+        btn.onclick = async () => {
+          const [code, pid] = btn.dataset.retryCell.split("|");
+          try {
+            await triggerWorkflow("retry_failed", { code, player_id: pid });
+          } catch (err) {
+            toast(err.message, "error");
+          }
+        };
+      });
+
+      cardsWrap.querySelectorAll("[data-rerun-code]").forEach((btn) => {
+        btn.onclick = async (e) => {
+          e.stopPropagation();
+          const code = btn.dataset.rerunCode;
+          if (!confirm(`"${code}" kodunu tüm aktif oyuncular için şimdi tekrar denemek istiyor musunuz?`)) return;
+          try {
+            await triggerWorkflow("redeem_code", { code });
+          } catch (err) {
+            toast(err.message, "error");
+          }
+        };
+      });
+      return;
+    }
+
+    // Klasik Matris Tablosu (isteğe bağlı görünüm)
     const wrap = document.getElementById("matrixTableWrap");
     if (!filtered.length) {
       wrap.innerHTML = `<div class="empty-state">Bu filtreye uyan kod bulunamadı.</div>`;
       return;
     }
 
-    const players = state.players;
     wrap.innerHTML = `
       <table class="matrix-table">
         <thead>
           <tr>
             <th class="sticky-col">Kod</th>
-            ${players.map((p) => `
+            ${visiblePlayers.map((p) => `
               <th title="${esc(p.nickname)} (${esc(p.player_id)} · State ${esc(p.state)})">
                 <div>${esc(p.nickname)}</div>
-                <div class="small muted" style="font-weight:400;text-transform:none">S${esc(p.state)}${p.active === false ? " ⏸" : ""}</div>
+                <div class="small muted" style="font-weight:400;text-transform:none">S${esc(p.state)}${p.active === false ? " · Pasif" : ""}</div>
               </th>
             `).join("")}
           </tr>
@@ -680,20 +961,21 @@
                         ${resValues.length ? ` · ${okCount}/${resValues.length}` : ""}
                       </div>
                     </div>
-                    <button type="button" class="icon-btn" data-rerun-code="${esc(item.code)}" title="Bu kodu tüm aktif oyuncular için tekrar dene">🔁</button>
+                    <button type="button" class="icon-btn" data-rerun-code="${esc(item.code)}" title="Bu kodu tüm aktif oyuncular için tekrar dene">↻</button>
                   </div>
                 </td>
-                ${players.map((p) => {
+                ${visiblePlayers.map((p) => {
                   const r = cellMap.get(p.player_id);
                   if (!r) {
-                    return `<td><button type="button" class="matrix-cell-btn" data-cell="${esc(item.code)}|${esc(p.player_id)}" title="Bu hesap için henüz detaylı kayıt yok — tıklayıp deneyebilirsiniz">—</button></td>`;
+                    return `<td><button type="button" class="matrix-cell-btn" data-cell="${esc(item.code)}|${esc(p.player_id)}" title="Detay / Dene">—</button></td>`;
                   }
                   const info = STATUS_INFO[r.status] || STATUS_INFO.unknown;
+                  const shortText = r.status === "success" ? "OK" : (r.status === "used" || r.status === "same_type") ? "Var" : r.retry_pending ? "Tekrar" : "Hata";
                   const tip = `${info.label}: ${r.reason || ""}${r.raw_message ? " [" + r.raw_message + "]" : ""}`;
                   return `
                     <td>
-                      <button type="button" class="matrix-cell-btn st-${esc(r.status)}" data-cell="${esc(item.code)}|${esc(p.player_id)}" title="${esc(tip)}">
-                        ${info.icon}${r.retry_pending ? "↻" : ""}
+                      <button type="button" class="matrix-cell-btn st-${esc(r.status)}" data-cell="${esc(item.code)}|${esc(p.player_id)}" title="${esc(tip)}" style="font-size:11.5px;font-weight:700;">
+                        ${shortText}
                       </button>
                     </td>
                   `;
@@ -733,13 +1015,13 @@
     }
 
     wrap.innerHTML = `
-      <table>
+      <table class="desktop-table">
         <thead>
           <tr>
             <th>Tarih</th>
             <th>Tetikleyici</th>
             <th>İşlenen Kodlar</th>
-            <th>Tekrar Deneme</th>
+            <th>Tekrar</th>
             <th>Sonuç Özeti</th>
           </tr>
         </thead>
@@ -756,14 +1038,32 @@
                 <td><span class="pill pill-info">${esc(TRIGGER_LABELS[run.trigger] || run.trigger || "—")}</span></td>
                 <td>${processed}</td>
                 <td class="mono">${run.retried_count || 0}</td>
-                <td class="mono small">
-                  ✅ ${s.success || 0} · ℹ️ ${s.used || 0} · ⏳ ${s.retryable || 0} · ❌ ${s.failed || 0}
-                </td>
+                <td>${renderStatChips({ success: s.success || 0, used: s.used || 0, pending: s.retryable || 0, failed: s.failed || 0, emptyText: "İşlem yok" })}</td>
               </tr>
             `;
           }).join("")}
         </tbody>
       </table>
+      <div class="mobile-card-list">
+        ${state.runs.map((run) => {
+          const s = run.summary || {};
+          const processed = (run.processed_codes || []).map((c) => `<span class="code-chip" style="cursor:default;padding:2px 7px;font-size:11.5px">${esc(c)}</span>`).join(" ") || `<span class="muted small">Kod yok</span>`;
+          return `
+            <div class="m-card">
+              <div class="m-card-top">
+                <span class="pill pill-info">${esc(TRIGGER_LABELS[run.trigger] || run.trigger || "—")}</span>
+                <span class="small muted">${relativeTime(run.finished_at || run.started_at)}</span>
+              </div>
+              <div class="m-card-meta">
+                <span>${formatDate(run.finished_at || run.started_at)}</span>
+                ${run.retried_count ? `<span>· ${run.retried_count} tekrar</span>` : ""}
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:5px;">${processed}</div>
+              <div>${renderStatChips({ success: s.success || 0, used: s.used || 0, pending: s.retryable || 0, failed: s.failed || 0, emptyText: "İşlem yok" })}</div>
+            </div>
+          `;
+        }).join("")}
+      </div>
     `;
   }
 
@@ -925,6 +1225,15 @@
     document.getElementById("playerStateFilter").onchange = () => renderPlayers(computeStats());
     document.getElementById("matrixSearch").oninput = () => renderMatrix(computeStats());
     document.getElementById("matrixFilter").onchange = () => renderMatrix(computeStats());
+    document.getElementById("matrixPlayerFilter").onchange = () => renderMatrix(computeStats());
+    document.getElementById("btnViewCards").onclick = () => {
+      state.codesViewMode = "cards";
+      renderMatrix(computeStats());
+    };
+    document.getElementById("btnViewMatrix").onclick = () => {
+      state.codesViewMode = "matrix";
+      renderMatrix(computeStats());
+    };
 
     // Manuel kod formu
     document.getElementById("manualRedeemForm").onsubmit = async (e) => {
