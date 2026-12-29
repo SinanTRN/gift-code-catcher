@@ -1187,11 +1187,12 @@ def wait_for_redeem_feedback(driver, before_text, timeout=12.0, poll_interval=0.
             if api_seen_at is None:
                 api_seen_at = time.time()
 
-        # Önce modal/toast metinleri, yoksa body'de yeni beliren satırlar
+        # Önce tıklama öncesi ekranda olmayan yeni modal/toast metinleri, yoksa body diff
+        before_norm = (before_text or "").lower()
+        new_feedback = [t for t in feedback_texts if t.lower() not in before_norm]
         diff_text = diff_visible_text(before_text, body_text)
-        candidate = " | ".join(feedback_texts) if feedback_texts else diff_text
-        # Sadece formun kendi statik başlığını değil, değişen/yeni mesajı tercih et
-        if diff_text and not any(diff_text.lower() in t.lower() for t in feedback_texts):
+        candidate = " | ".join(new_feedback) if new_feedback else diff_text
+        if diff_text and not any(diff_text.lower() in t.lower() for t in new_feedback):
             candidate = f"{candidate} | {diff_text}".strip(" |") if candidate else diff_text
 
         if candidate:
@@ -1381,7 +1382,7 @@ def auto_redeem_detailed(code, players, driver=None, history=None, source="scrap
 
             # Hız limitine takılmamak için oyuncular arasında kısa nefes alma süresi
             if idx < len(players) - 1:
-                time.sleep(random.uniform(2.0, 3.5))
+                time.sleep(random.uniform(0.8, 1.4))
 
     finally:
         if owns_driver and driver is not None:

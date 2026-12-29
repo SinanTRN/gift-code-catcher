@@ -245,8 +245,8 @@
         state.pollTimer = null;
       }
     };
-    setTimeout(poll, 2500);
-    state.pollTimer = setInterval(poll, 7000);
+    setTimeout(poll, 2000);
+    state.pollTimer = setInterval(poll, 5000);
   }
 
   function updateLiveBanner() {
