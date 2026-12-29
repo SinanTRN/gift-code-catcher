@@ -8,10 +8,31 @@ on:
     # Yedek tetikleyici. Asıl saatlik tetikleme cron-job.org -> workflow_dispatch ile yapılır.
     # GitHub schedule'ı yoğunlukta gecikir/atlar; saat başı (:00) yerine sakin bir dakika seçildi.
     - cron: '37 */3 * * *'
-  workflow_dispatch: # cron-job.org her saat GitHub API üzerinden bunu tetikler (ayrıca Actions sekmesinde manuel buton)
+  workflow_dispatch: # cron-job.org her saat GitHub API üzerinden bunu tetikler (ayrıca panel/Actions üzerinden manuel)
+    inputs:
+      action:
+        description: 'Çalışma modu'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - redeem_code
+          - retry_failed
+          - catchup_player
+      code:
+        description: 'Hedef hediye kodu (redeem_code / retry_failed için)'
+        required: false
+        default: ''
+        type: string
+      player_id:
+        description: 'Hedef Player ID (opsiyonel; catchup_player için zorunlu)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
-  contents: write # Botun seen_codes.json dosyasını repoya geri commit atabilmesi için gerekli izin
+  contents: read # Tüm veriler Supabase'de saklanır; repoya yazma izni gerekmez
 
 # Aynı anda tek çalışma: dispatch ve schedule çakışırsa aynı kod iki kez kullanılmasın.
 concurrency:
@@ -25,7 +46,7 @@ jobs:
       - name: Git Repository'yi Çek
         uses: actions/checkout@v4
         with:
-          ref: main # Tetiklenme anındaki SHA yerine güncel main; sırada bekleyen çalışma eski seen_codes.json okumasın
+          ref: main
 
       - name: Python Ortamını Kur
         uses: actions/setup-python@v5
@@ -43,16 +64,12 @@ jobs:
 
       - name: Scraper Scriptini Çalıştır
         env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }} # /ekle /sil komutlarını verebilecek kullanıcı (boşsa CHAT_ID)
+          TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }}
+          DISPATCH_ACTION: ${{ inputs.action || 'auto' }}
+          DISPATCH_CODE: ${{ inputs.code || '' }}
+          DISPATCH_PLAYER_ID: ${{ inputs.player_id || '' }}
         run: python main.py
-
-      - name: Değişiklikleri GitHub'a Kaydet (Commit & Push)
-        run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add seen_codes.json players.json
-          # Eğer seen_codes.json / players.json (Telegram komutları) değiştiyse commit at, değişmediyse devam et.
-          # Push öncesi rebase: çalışma sırasında elle yapılan push'lar botun push'unu bozmasın.
-          git diff --staged --quiet || (git commit -m "Otomatik Güncelleme: kodlar/oyuncular güncellendi" && git pull --rebase origin main && git push)

@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WOS Gift Code Yönetim Paneli</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+  <!-- Yükleniyor -->
+  <div id="bootLoader" class="auth-wrap">
+    <div class="auth-card" style="text-align:center;">
+      <div class="brand-icon" style="margin:0 auto 12px;">❄️</div>
+      <div class="muted">Oturum kontrol ediliyor…</div>
+    </div>
+  </div>
+
+  <!-- Giriş Ekranı -->
+  <div id="loginView" class="auth-wrap hidden">
+    <div class="auth-card">
+      <div class="auth-head">
+        <div class="brand-icon" aria-hidden="true">❄️</div>
+        <div>
+          <h1>WOS Gift Code Paneli</h1>
+          <p class="muted small" style="margin:2px 0 0;">Devam etmek için yönetici hesabınızla giriş yapın</p>
+        </div>
+      </div>
+
+      <form id="loginForm" class="quick-form">
+        <div class="field">
+          <label for="loginEmail">E-posta</label>
+          <input id="loginEmail" type="email" autocomplete="email" placeholder="ornek@mail.com" required />
+        </div>
+        <div class="field">
+          <label for="loginPassword">Şifre</label>
+          <input id="loginPassword" type="password" autocomplete="current-password" placeholder="••••••••" required />
+        </div>
+        <div id="loginError" class="test-result banner-warn hidden"></div>
+        <button id="btnLogin" type="submit" class="btn btn-primary" style="width:100%;padding:10px;">
+          🔐 Giriş Yap
+        </button>
+      </form>
+      <p class="muted small" style="margin:14px 0 0;text-align:center;">
+        Veriler Supabase Auth &amp; Row-Level Security ile korunmaktadır.
+      </p>
+    </div>
+  </div>
+
+  <!-- Yetkisiz Kullanıcı Ekranı -->
+  <div id="unauthorizedView" class="auth-wrap hidden">
+    <div class="auth-card">
+      <div class="auth-head">
+        <div class="brand-icon" aria-hidden="true">🔒</div>
+        <div>
+          <h1>Admin Yetkisi Gerekli</h1>
+          <p class="muted small" id="unauthEmail" style="margin:2px 0 0;"></p>
+        </div>
+      </div>
+      <p class="small" style="margin:0 0 10px;">
+        Giriş yaptınız ancak bu hesap <code>public.app_admins</code> tablosunda tanımlı değil.
+        Supabase SQL Editor'de şu komutu çalıştırıp sayfayı yenileyin:
+      </p>
+      <div id="unauthSqlBox" class="raw-msg-box" style="margin-bottom:14px;"></div>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button id="btnUnauthRefresh" type="button" class="btn btn-secondary">↻ Tekrar Kontrol Et</button>
+        <button id="btnUnauthLogout" type="button" class="btn btn-danger-outline">Çıkış Yap</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ana Panel (Sadece Giriş Yapmış Admin Görür) -->
+  <div id="appShell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">❄️</div>
+        <div>
+          <h1>WOS Gift Code Paneli</h1>
+          <p class="brand-sub" id="userEmailLabel">Supabase Bağlı</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span class="pill pill-success">● Supabase RLS Aktif</span>
+        <button id="btnRefresh" class="btn btn-secondary btn-sm" type="button" title="Verileri yenile">
+          ↻ Yenile
+        </button>
+        <button id="btnLogout" class="btn btn-danger-outline btn-sm" type="button">
+          Çıkış Yap
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="overview" role="tab" aria-selected="true">Genel Bakış</button>
+      <button class="tab" data-tab="players" role="tab" aria-selected="false">
+        Oyuncular <span class="tab-count" id="tabPlayersCount">0</span>
+      </button>
+      <button class="tab" data-tab="matrix" role="tab" aria-selected="false">
+        Kod × Oyuncu Matrisi <span class="tab-count" id="tabCodesCount">0</span>
+      </button>
+      <button class="tab" data-tab="runs" role="tab" aria-selected="false">Çalışma Geçmişi</button>
+    </nav>
+
+    <div id="liveBanner" class="banner hidden"></div>
+
+    <main class="main-content">
+      <!-- 1. GENEL BAKIŞ -->
+      <section id="tab-overview" class="tab-panel active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Aktif / Toplam Oyuncu</div>
+            <div class="kpi-value" id="kpiPlayers">—</div>
+            <div class="kpi-sub" id="kpiStates">Eyalet dağılımı</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Takip Edilen Kod</div>
+            <div class="kpi-value" id="kpiCodes">—</div>
+            <div class="kpi-sub" id="kpiActiveSiteCodes">Sitede aktif: —</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Başarılı / Kullanılmış</div>
+            <div class="kpi-value kpi-success" id="kpiSuccess">—</div>
+            <div class="kpi-sub" id="kpiSuccessRate">Detaylı kayıt oranı</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Tekrar Bekleyen / Hatalı</div>
+            <div class="kpi-value kpi-warn" id="kpiPending">—</div>
+            <div class="kpi-sub" id="kpiPendingSub">Sonraki çalışmada otomatik denenir</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Son Aktivite</div>
+            <div class="kpi-value kpi-sm" id="kpiUpdated">—</div>
+            <div class="kpi-sub" id="kpiLastRun">Son çalışma bilgisi</div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h2>Hızlı İşlemler</h2>
+              <span class="muted small">Supabase Edge Function → GitHub Actions</span>
+            </div>
+            <form id="manualRedeemForm" class="quick-form">
+              <div class="form-row">
+                <div class="field">
+                  <label for="manualCodeInput">Manuel Hediye Kodu</label>
+                  <input id="manualCodeInput" type="text" placeholder="Örn: WOS27TGS" autocomplete="off" required />
+                </div>
+                <div class="field">
+                  <label for="manualPlayerSelect">Hedef Hesap</label>
+                  <select id="manualPlayerSelect">
+                    <option value="">Tüm Aktif Oyuncular</option>
+                  </select>
+                </div>
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary">🎯 Kodu Dene</button>
+                <button type="button" id="btnRunAuto" class="btn btn-secondary">▶ Şimdi Tara &amp; Çalıştır</button>
+                <button type="button" id="btnRetryAll" class="btn btn-warn">🔁 Bekleyen Hatalıları Tekrar Dene</button>
+              </div>
+            </form>
+            <div class="site-codes-box">
+              <div class="small muted">Sitede son görülen aktif kodlar:</div>
+              <div id="activeSiteCodesList" class="chip-list"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>GitHub Actions Durumu</h2>
+              <a id="actionsLink" class="link small" href="https://github.com/SinanTRN/gift-code-catcher/actions/workflows/scraper.yml" target="_blank" rel="noopener">Actions'ta Aç ↗</a>
+            </div>
+            <div id="workflowRunsList" class="runs-mini-list">
+              <div class="empty-state">Yükleniyor…</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Dikkat Gerektiren / Hatalı Denemeler</h2>
+              <p class="muted small">Siteden gelen gerçek hata mesajları ve otomatik tekrar bekleyen hesaplar</p>
+            </div>
+          </div>
+          <div id="issuesList" class="table-wrap">
+            <div class="empty-state">Henüz sorunlu deneme kaydı yok.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. OYUNCULAR -->
+      <section id="tab-players" class="tab-panel">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <input id="playerSearch" class="input-search" type="search" placeholder="Nick, Player ID, State veya not ara…" />
+            <select id="playerStatusFilter" class="select-sm">
+              <option value="all">Tüm Hesaplar</option>
+              <option value="active">Sadece Aktifler</option>
+              <option value="inactive">Sadece Pasifler</option>
+            </select>
+            <select id="playerStateFilter" class="select-sm">
+              <option value="all">Tüm Eyaletler</option>
+            </select>
+          </div>
+          <div class="toolbar-right">
+            <button id="btnAddPlayer" class="btn btn-primary" type="button">+ Yeni Oyuncu Ekle</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div id="playersTableWrap" class="table-wrap">
+            <div class="empty-state">Oyuncular yükleniyor…</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. KOD × OYUNCU MATRİSİ -->
+      <section id="tab-matrix" class="tab-panel">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <input id="matrixSearch" class="input-search" type="search" placeholder="Kod ara… (örn: WOS)" />
+            <select id="matrixFilter" class="select-sm">
+              <option value="all">Tüm Kodlar</option>
+              <option value="tracked">Detaylı Kayıtlılar</option>
+              <option value="on_site">Sitede Aktif Olanlar</option>
+              <option value="has_issues">Sorunlu / Tekrar Bekleyenler</option>
+              <option value="legacy">Eski (Legacy) Kodlar</option>
+            </select>
+          </div>
+          <div class="toolbar-right legend">
+            <span class="pill pill-success">✅ Başarılı</span>
+            <span class="pill pill-info">ℹ️ Kullanılmış</span>
+            <span class="pill pill-warn">⏳ Tekrar/Hız Limiti</span>
+            <span class="pill pill-purple">🚫 Şart Uygun Değil</span>
+            <span class="pill pill-danger">❌ Hatalı</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div id="matrixTableWrap" class="table-wrap matrix-wrap">
+            <div class="empty-state">Matris yükleniyor…</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. ÇALIŞMA GEÇMİŞİ -->
+      <section id="tab-runs" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Bot Çalışma Günlüğü</h2>
+              <p class="muted small">Supabase <code>runs</code> tablosundan son 50 çalışma</p>
+            </div>
+          </div>
+          <div id="runsHistoryWrap" class="table-wrap">
+            <div class="empty-state">Henüz kayıtlı çalışma geçmişi yok.</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: Oyuncu Ekle / Düzenle -->
+  <div id="playerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="playerModalTitle">Yeni Oyuncu Ekle</h3>
+        <button class="icon-btn" data-close-modal="playerModal" aria-label="Kapat">✕</button>
+      </div>
+      <form id="playerForm" class="modal-body">
+        <input type="hidden" id="editOriginalPid" />
+        <div class="field">
+          <label for="fNickname">Oyuncu Adı (Nickname)</label>
+          <input id="fNickname" type="text" placeholder="Örn: SinanTrN" required />
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="fPlayerId">Player ID *</label>
+            <input id="fPlayerId" type="text" inputmode="numeric" pattern="[0-9]+" placeholder="Örn: 334135929" required />
+          </div>
+          <div class="field">
+            <label for="fState">Eyalet (State) *</label>
+            <input id="fState" type="text" inputmode="numeric" pattern="[0-9]+" placeholder="Örn: 2912" required />
+          </div>
+        </div>
+        <div class="field">
+          <label for="fNote">Not (Opsiyonel)</label>
+          <input id="fNote" type="text" placeholder="Örn: Ana hesap / Farm hesabı / Fırın 30" />
+        </div>
+        <label class="checkbox-row">
+          <input id="fActive" type="checkbox" checked />
+          <span>Aktif (otomatik kod kullanımına dahil edilsin)</span>
+        </label>
+        <label id="catchupOptionRow" class="checkbox-row">
+          <input id="fRunCatchup" type="checkbox" checked />
+          <span>Kaydettikten sonra sitedeki aktif kodları bu hesap için hemen dene</span>
+        </label>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="playerModal">İptal</button>
+          <button type="submit" class="btn btn-primary" id="btnSavePlayer">Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Hücre / Deneme Detayı -->
+  <div id="detailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3 id="detailModalTitle">Deneme Detayı</h3>
+        <button class="icon-btn" data-close-modal="detailModal" aria-label="Kapat">✕</button>
+      </div>
+      <div id="detailModalBody" class="modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="detailModal">Kapat</button>
+        <button type="button" class="btn btn-primary" id="btnDetailRetry">🔁 Bu Oyuncu İçin Tekrar Dene</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Bildirim Alanı -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

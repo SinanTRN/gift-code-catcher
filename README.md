@@ -1,84 +1,41 @@
 # Gift Code Catcher
 
-Bu proje, Whiteout Survival için yeni gift kodlarını otomatik olarak takip eden ve Telegram üzerinden bildirim gönderen bir Python botudur.
+Whiteout Survival için yeni gift kodlarını otomatik olarak takip eden, oyuncular adına kullanan, tüm sonuç ve hata detaylarını **Supabase** üzerinde güvenle saklayan ve **GitHub Pages** üzerinden e-posta/şifre korumalı panelle yönetilen Python botu.
 
-## Özellikler
+## Mimari
 
-- Web sitesinden yeni gift kodlarını tarar
-- Daha önce işlenen kodları kayıt eder
-- Telegram botu üzerinden bildirim gönderir
-- Selenium kullanarak otomatik redeem denemesi yapar
-- Oyuncu bilgilerini JSON dosyası üzerinden yönetir
+- **GitHub Repository (`Public`)**: Sınırsız ücretsiz GitHub Actions çalışması için açık kod — **hiçbir oyuncu ID'si, eyaleti veya kullanım geçmişi repoda tutulmaz.**
+- **Supabase (`wos-gift-codes`)**: Oyuncular (`players`), kodlar (`codes`), detaylı kullanım geçmişi (`redemptions`) ve çalışma günlüğü (`runs`) Row-Level Security (RLS) korumalı Postgres tablolarında tutulur.
+- **Supabase Edge Function (`trigger-workflow`)**: Panelden tek tıkla manuel kod deneme, tekrar deneme veya yeni oyuncu aktif kod taraması için GitHub Actions'ı sunucu tarafında güvenli şekilde tetikler (tarayıcıda GitHub token tutulmaz).
+- **GitHub Pages (`docs/`)**: Sadece giriş yapmış admin kullanıcının erişebildiği web yönetim arayüzü.
 
-## Kurulum
+## Kurulum & Secrets
 
-1. Proje dizinine girin:
-   ```bash
-   cd gift-code-catcher
+### 1. GitHub Repository Secrets
+Repo → **Settings → Secrets and variables → Actions** altına ekleyin:
+- `SUPABASE_URL`: `https://tyhdtcndhuhrfmnrkmiz.supabase.co`
+- `SUPABASE_SERVICE_ROLE_KEY`: Supabase Dashboard → **Settings → API Keys** bölümündeki Secret / `service_role` anahtarı
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, (opsiyonel) `TELEGRAM_ADMIN_ID`
+
+### 2. Supabase Admin Hesabı & Sign-up Kapatma
+1. Supabase Dashboard → **Authentication → Providers → Email** ayarında **Allow new users to sign up** seçeneğini kapatın.
+2. **Authentication → Users → Add user** ile kendi e-posta ve şifrenizi oluşturun.
+3. **SQL Editor**'de kendi hesabınıza admin yetkisi verin:
+   ```sql
+   insert into public.app_admins (user_id)
+   select id from auth.users
+   on conflict do nothing;
    ```
 
-2. Sanal ortam oluşturun:
-   ```bash
-   python -m venv .venv
-   ```
+### 3. Supabase Edge Function Secret (`GITHUB_PAT`)
+Panelden tek tıkla manuel kod / tekrar deneme tetikleyebilmek için Supabase Dashboard → **Edge Functions → Secrets** bölümüne `GITHUB_PAT` (yalnızca bu repo için `Actions: Read and write` yetkili Fine-Grained PAT) ekleyin.
 
-3. Sanal ortamı aktif edin:
-   ```bash
-   .venv\Scripts\activate
-   ```
-
-4. Bağımlılıkları kurun:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-## Yapılandırma
-
-Aşağıdaki ortam değişkenlerini tanımlamanız gerekir:
-
-```bash
-set TELEGRAM_BOT_TOKEN=your_bot_token
-set TELEGRAM_CHAT_ID=your_chat_id
-```
-
-Windows dışında kullanıyorsanız yerine uygun komutları kullanın.
-
-## Kullanım
-
-1. Oyuncu bilgilerini [players.json](players.json) dosyasına ekleyin.
-2. İsterseniz [seen_codes.json](seen_codes.json) dosyasını başlangıçta boş bırakın.
-3. Botu çalıştırın:
-   ```bash
-   python main.py
-   ```
-
-## Oyuncu Ekleme / Silme
-
-`players.json` dosyasını elle düzenlemek gerekmez. İki yol var, ikisini de yalnızca repo sahibi kullanabilir:
-
-**Telegram komutları** (bir sonraki saatlik çalışmada işlenir):
-
-```
-/ekle <player_id> <state> [nick]   -> oyuncu ekle / güncelle
-/sil <player_id>                   -> oyuncu sil
-/liste                             -> oyuncuları listele
-```
-
-Komutları yalnızca `TELEGRAM_ADMIN_ID` secret'ındaki Telegram kullanıcısı verebilir. Bu secret tanımlı değilse `TELEGRAM_CHAT_ID` kullanılır.
-
-**GitHub issue formu** (birkaç saniye içinde işlenir): Issues → New issue → "Oyuncu ekle / sil". Sonuç issue'ya yorum olarak yazılır ve issue kapatılır.
-
-Yeni eklenen oyuncu için sitede hâlâ listelenen aktif kodlar otomatik denenir. Diğer oyuncular için bu kodlar tekrar denenmez.
+### 4. GitHub Pages
+Repo → **Settings → Pages** → Source: **Deploy from a branch**, Branch: **`main`**, Klasör: **`/docs`** → **Save**.
 
 ## Dosya Açıklamaları
 
-- [main.py](main.py): Ana bot mantığı ve otomatik redeem akışı
-- [players.json](players.json): Oyuncu ID, state ve nickname bilgileri
-- [seen_codes.json](seen_codes.json): Daha önce görülen kodların kaydı
+- [main.py](main.py): Ana bot mantığı, API/DOM yakalamalı redeem motoru, akıllı retry ve Supabase REST entegrasyonu
+- [docs/](docs/): Supabase Auth korumalı GitHub Pages yönetim paneli
+- [supabase/schema.sql](supabase/schema.sql): Postgres tablo ve RLS referans şeması
 - [requirements.txt](requirements.txt): Gerekli Python paketleri
-
-## Notlar
-
-- Bu proje eğitim ve kişisel kullanım amaçlıdır.
-- Web sitesi yapısı değişirse botun çalışması etkilenebilir.
-- Chrome ve ChromeDriver kurulu olmalıdır.
