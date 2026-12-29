@@ -1289,6 +1289,83 @@ def format_result_line(player, outcome):
     return f"{icon} {nickname}: {html.escape(reason)}"
 
 
+def format_compact_report(code, players, outcomes, history=None):
+    """Telegram kalabalığını önleyen özet rapor oluşturur:
+    - Başarılı / zaten kullanılmış hesapları tek satırda özetler.
+    - Yalnızca başarısız / sorunlu hesapların adını ve kendi sebebini listeler."""
+    total = len(players)
+    if total == 0:
+        return "ℹ️ İşlenecek hesap yok."
+
+    if total == 1:
+        p = players[0]
+        outcome = outcomes.get(p["player_id"]) or {"status": "unknown", "reason": "Sonuç alınamadı."}
+        body = format_result_line(p, outcome)
+    else:
+        success_list = []
+        used_list = []
+        problem_list = []
+
+        for p in players:
+            pid = p["player_id"]
+            outcome = outcomes.get(pid) or {"status": "unknown", "reason": "Sonuç alınamadı."}
+            st = outcome.get("status", "unknown")
+            if st == "success":
+                success_list.append((p, outcome))
+            elif st in ("used", "same_type"):
+                used_list.append((p, outcome))
+            else:
+                problem_list.append((p, outcome))
+
+        ok_total = len(success_list) + len(used_list)
+        parts = []
+
+        if not problem_list:
+            if len(success_list) == total:
+                parts.append(f"✅ Tüm hesaplarda ({total}/{total}) kod başarıyla kullanıldı!")
+            elif len(used_list) == total:
+                parts.append(f"ℹ️ Tüm hesaplarda ({total}/{total}) kod zaten kullanılmış.")
+            else:
+                parts.append(
+                    f"✅ Tüm hesaplarda tamamlandı ({len(success_list)} yeni kullanım, {len(used_list)} zaten kullanılmış)."
+                )
+        elif ok_total == 0:
+            unique_reasons = {o.get("reason") or "" for _, o in problem_list}
+            all_code_err = all(o.get("status") == "code_error" for _, o in problem_list)
+            if all_code_err and len(unique_reasons) == 1:
+                only_reason = next(iter(unique_reasons)) or "Kod geçersiz veya süresi dolmuş."
+                parts.append(f"⚠️ Hiçbir hesapta kullanılamadı (0/{total}): {html.escape(only_reason)}")
+            else:
+                parts.append(f"⚠️ <b>Hiçbir hesapta kullanılamadı (0/{total}):</b>")
+                for p, o in problem_list:
+                    parts.append("• " + format_result_line(p, o))
+        else:
+            if len(used_list) == 0:
+                parts.append(f"✅ Diğer {ok_total} hesapta kod başarıyla kullanıldı.")
+            elif len(success_list) == 0:
+                parts.append(f"ℹ️ Diğer {ok_total} hesapta kod zaten kullanılmış.")
+            else:
+                parts.append(
+                    f"✅ Diğer {ok_total} hesapta tamamlandı ({len(success_list)} yeni, {len(used_list)} zaten kullanılmış)."
+                )
+            parts.append(f"\n⚠️ <b>Kullanılamayanlar ({len(problem_list)}):</b>")
+            for p, o in problem_list:
+                parts.append("• " + format_result_line(p, o))
+
+        body = "\n".join(parts)
+
+    pending_after = 0
+    if history is not None:
+        code_results = ((history.get("codes") or {}).get(code) or {}).get("results") or {}
+        pending_after = sum(
+            1 for p in players if (code_results.get(p["player_id"]) or {}).get("retry_pending")
+        )
+    if pending_after:
+        body += f"\n\n🔁 <i>{pending_after} hesap bir sonraki çalışmada otomatik tekrar denenecek.</i>"
+
+    return body
+
+
 def auto_redeem(code, players, driver=None, history=None, source="scraped", on_site=True, max_retries=MAX_INLINE_RETRIES):
     """Verilen kodu oyuncular için dener.
     Geriye dönük uyumluluk için Telegram satır listesi döndürür;
@@ -1633,8 +1710,9 @@ def run_manual_redeem(code, player_id, players, seen_codes, history, started_at)
         f"⏳ <b>İşlem başlatıldı...</b>"
     )
 
-    lines, outcomes = auto_redeem_detailed(code, targets, history=history, source="manual", on_site=code in history.get("active_site_codes", []))
-    send_telegram_message(f"🔔 <b>Manuel Rapor ({html.escape(code)}):</b>\n\n" + "\n".join(lines))
+    _, outcomes = auto_redeem_detailed(code, targets, history=history, source="manual", on_site=code in history.get("active_site_codes", []))
+    summary_text = format_compact_report(code, targets, outcomes, history=history)
+    send_telegram_message(f"🔔 <b>Manuel Rapor ({html.escape(code)}):</b>\n\n{summary_text}")
 
     if not player_id and code not in seen_codes:
         seen_codes.append(code)
@@ -1687,7 +1765,7 @@ def run_retry_failed(code_filter, player_filter, players, history, started_at):
     try:
         for code, target_players in pending.items():
             retried_count += len(target_players)
-            lines, outcomes = auto_redeem_detailed(
+            _, outcomes = auto_redeem_detailed(
                 code,
                 target_players,
                 driver=driver,
@@ -1696,7 +1774,8 @@ def run_retry_failed(code_filter, player_filter, players, history, started_at):
                 on_site=code in history.get("active_site_codes", []),
             )
             outcomes_by_code[code] = outcomes
-            report_blocks.append(f"<code>{html.escape(code)}</code>:\n" + "\n".join(lines))
+            summary_text = format_compact_report(code, target_players, outcomes, history=history)
+            report_blocks.append(f"<code>{html.escape(code)}</code>:\n{summary_text}")
     finally:
         driver.quit()
 
@@ -1811,18 +1890,13 @@ def main():
                     )
                     send_telegram_message(msg_start)
 
-                    redeem_results, outcomes = auto_redeem_detailed(
+                    _, outcomes = auto_redeem_detailed(
                         code, active_players, driver=driver, history=history, source="scraped", on_site=True
                     )
                     outcomes_by_code[code] = outcomes
 
-                    pending_after = sum(
-                        1 for pid in outcomes
-                        if (history["codes"][code]["results"].get(pid) or {}).get("retry_pending")
-                    )
-                    retry_note = f"\n\n🔁 <i>{pending_after} hesap bir sonraki çalışmada otomatik tekrar denenecek.</i>" if pending_after else ""
-                    summary = "\n".join(redeem_results)
-                    msg_end = f"🔔 <b>Rapor ({html.escape(code)}):</b>\n\n{summary}{retry_note}"
+                    summary_text = format_compact_report(code, active_players, outcomes, history=history)
+                    msg_end = f"🔔 <b>Rapor ({html.escape(code)}):</b>\n\n{summary_text}"
                     send_telegram_message(msg_end)
 
                     seen_codes.append(code)
@@ -1836,11 +1910,12 @@ def main():
                 for code, target_players in pending_retries.items():
                     retried_count += len(target_players)
                     print(f"[Tekrar Deneme] {code} -> {[p['nickname'] for p in target_players]}")
-                    lines, outcomes = auto_redeem_detailed(
+                    _, outcomes = auto_redeem_detailed(
                         code, target_players, driver=driver, history=history, source="retry", on_site=code in current_codes
                     )
                     outcomes_by_code[code] = outcomes
-                    retry_blocks.append(f"<code>{html.escape(code)}</code>:\n" + "\n".join(lines))
+                    summary_text = format_compact_report(code, target_players, outcomes, history=history)
+                    retry_blocks.append(f"<code>{html.escape(code)}</code>:\n{summary_text}")
 
                 send_telegram_message(
                     "🔁 <b>Otomatik Tekrar Deneme Raporu:</b>\n\n" + "\n\n".join(retry_blocks)
