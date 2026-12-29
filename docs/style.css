@@ -125,6 +125,27 @@ input[type="email"] {
   border: 1px solid rgba(56, 189, 248, 0.35);
 }
 
+.brand-logo {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  display: block;
+  flex-shrink: 0;
+  box-shadow: 0 4px 14px rgba(56, 189, 248, 0.22);
+}
+
+.brand-logo-md {
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+}
+
+.brand-logo-lg {
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+}
+
 .brand h1 {
   margin: 0;
   font-size: 17px;
