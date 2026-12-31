@@ -1116,6 +1116,65 @@ tbody tr:hover {
   border-top: 1px solid rgba(35, 55, 88, 0.6);
 }
 
+/* Toplu İşlem Çubuğu & Seçim */
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  margin-bottom: 12px;
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.13), rgba(15, 26, 46, 0.92));
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+
+.bulk-bar-left,
+.bulk-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bulk-state-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bulk-state-form input {
+  width: 175px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.sel-check {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+tr.row-selected {
+  background: rgba(56, 189, 248, 0.08) !important;
+}
+
+.m-card.row-selected {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.m-card-title-group {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
 @media (max-width: 900px) {
   .two-col { grid-template-columns: 1fr; }
   .detail-grid { grid-template-columns: 1fr; }

@@ -51,6 +51,7 @@
     codesViewMode: "cards",
     expandedCodes: new Set(),
     runsFilter: "all",
+    selectedPlayerIds: new Set(),
   };
 
   function renderStatChips({ success = 0, used = 0, pending = 0, failed = 0, emptyText = "Kayıt yok" } = {}) {
@@ -187,6 +188,11 @@
       state.codes = codesRes.data || [];
       state.redemptions = redemptionsRes.data || [];
       state.runs = runsRes.data || [];
+
+      const validPids = new Set(state.players.map((p) => p.player_id));
+      for (const pid of [...state.selectedPlayerIds]) {
+        if (!validPids.has(pid)) state.selectedPlayerIds.delete(pid);
+      }
 
       renderAll();
       await fetchWorkflowRuns();
@@ -503,19 +509,12 @@
     }).join("");
   }
 
-  function renderPlayers(stats) {
-    const stateFilter = document.getElementById("playerStateFilter");
-    const prevState = stateFilter.value;
-    const uniqueStates = [...new Set(state.players.map((p) => p.state).filter(Boolean))].sort();
-    stateFilter.innerHTML = `<option value="all">Tüm Eyaletler (${uniqueStates.length})</option>` +
-      uniqueStates.map((s) => `<option value="${esc(s)}">State ${esc(s)}</option>`).join("");
-    if (uniqueStates.includes(prevState)) stateFilter.value = prevState;
-
+  function getFilteredPlayers() {
     const q = (document.getElementById("playerSearch").value || "").trim().toLowerCase();
     const statusMode = document.getElementById("playerStatusFilter").value;
-    const selectedState = stateFilter.value;
+    const selectedState = document.getElementById("playerStateFilter").value;
 
-    const filtered = state.players.filter((p) => {
+    return state.players.filter((p) => {
       if (statusMode === "active" && p.active === false) return false;
       if (statusMode === "inactive" && p.active !== false) return false;
       if (selectedState !== "all" && p.state !== selectedState) return false;
@@ -525,10 +524,43 @@
       }
       return true;
     });
+  }
 
+  function updateBulkBar(filtered) {
+    const bar = document.getElementById("bulkPlayersBar");
+    const count = state.selectedPlayerIds.size;
+    bar.classList.toggle("hidden", count === 0);
+    document.getElementById("bulkSelectedCount").textContent = `${count} oyuncu seçili`;
+
+    const allFilteredSelected =
+      filtered.length > 0 && filtered.every((p) => state.selectedPlayerIds.has(p.player_id));
+    const someFilteredSelected =
+      filtered.some((p) => state.selectedPlayerIds.has(p.player_id));
+
+    const selectBtn = document.getElementById("btnSelectFiltered");
+    selectBtn.textContent = allFilteredSelected ? "Seçimi Kaldır" : "Tümünü Seç";
+    selectBtn.disabled = filtered.length === 0;
+
+    const headChk = document.getElementById("selectAllPlayers");
+    if (headChk) {
+      headChk.checked = allFilteredSelected;
+      headChk.indeterminate = !allFilteredSelected && someFilteredSelected;
+    }
+  }
+
+  function renderPlayers(stats) {
+    const stateFilter = document.getElementById("playerStateFilter");
+    const prevState = stateFilter.value;
+    const uniqueStates = [...new Set(state.players.map((p) => p.state).filter(Boolean))].sort();
+    stateFilter.innerHTML = `<option value="all">Tüm Eyaletler (${uniqueStates.length})</option>` +
+      uniqueStates.map((s) => `<option value="${esc(s)}">State ${esc(s)}</option>`).join("");
+    if (uniqueStates.includes(prevState)) stateFilter.value = prevState;
+
+    const filtered = getFilteredPlayers();
     const wrap = document.getElementById("playersTableWrap");
     if (!filtered.length) {
       wrap.innerHTML = `<div class="empty-state">Filtreye uyan oyuncu bulunamadı.</div>`;
+      updateBulkBar(filtered);
       return;
     }
 
@@ -536,6 +568,9 @@
       <table class="desktop-table">
         <thead>
           <tr>
+            <th style="width:38px;text-align:center;">
+              <input id="selectAllPlayers" class="sel-check" type="checkbox" title="Görünen tüm oyuncuları seç" />
+            </th>
             <th>Aktif</th>
             <th>Nickname &amp; Not</th>
             <th>Player ID</th>
@@ -547,8 +582,12 @@
         <tbody>
           ${filtered.map((p) => {
             const ps = stats.perPlayer[p.player_id] || { success: 0, used: 0, pending: 0, failed: 0 };
+            const isSel = state.selectedPlayerIds.has(p.player_id);
             return `
-              <tr>
+              <tr class="${isSel ? "row-selected" : ""}">
+                <td style="text-align:center;">
+                  <input class="sel-check" type="checkbox" data-select-player="${esc(p.player_id)}" ${isSel ? "checked" : ""} />
+                </td>
                 <td>
                   <label class="switch" title="${p.active !== false ? "Aktif" : "Pasif"}">
                     <input type="checkbox" ${p.active !== false ? "checked" : ""} data-toggle-active="${esc(p.player_id)}" />
@@ -579,12 +618,16 @@
       <div class="mobile-card-list">
         ${filtered.map((p) => {
           const ps = stats.perPlayer[p.player_id] || { success: 0, used: 0, pending: 0, failed: 0 };
+          const isSel = state.selectedPlayerIds.has(p.player_id);
           return `
-            <div class="m-card">
+            <div class="m-card ${isSel ? "row-selected" : ""}">
               <div class="m-card-top">
-                <div>
-                  <strong>${esc(p.nickname)}</strong>
-                  <span class="pill pill-info" style="margin-left:6px">S${esc(p.state || "?")}</span>
+                <div class="m-card-title-group">
+                  <input class="sel-check" type="checkbox" data-select-player="${esc(p.player_id)}" ${isSel ? "checked" : ""} />
+                  <div>
+                    <strong>${esc(p.nickname)}</strong>
+                    <span class="pill pill-info" style="margin-left:6px">S${esc(p.state || "?")}</span>
+                  </div>
                 </div>
                 <label class="switch" title="${p.active !== false ? "Aktif" : "Pasif"}">
                   <input type="checkbox" ${p.active !== false ? "checked" : ""} data-toggle-active="${esc(p.player_id)}" />
@@ -606,6 +649,29 @@
         }).join("")}
       </div>
     `;
+
+    updateBulkBar(filtered);
+
+    const headChk = document.getElementById("selectAllPlayers");
+    if (headChk) {
+      headChk.onchange = () => {
+        if (headChk.checked) {
+          filtered.forEach((p) => state.selectedPlayerIds.add(p.player_id));
+        } else {
+          filtered.forEach((p) => state.selectedPlayerIds.delete(p.player_id));
+        }
+        renderPlayers(computeStats());
+      };
+    }
+
+    wrap.querySelectorAll("[data-select-player]").forEach((chk) => {
+      chk.onchange = () => {
+        const pid = chk.dataset.selectPlayer;
+        if (chk.checked) state.selectedPlayerIds.add(pid);
+        else state.selectedPlayerIds.delete(pid);
+        renderPlayers(computeStats());
+      };
+    });
 
     wrap.querySelectorAll("[data-copy]").forEach((btn) => {
       btn.onclick = () => {
@@ -659,6 +725,7 @@
           if (error) throw error;
           state.players = state.players.filter((p) => p.player_id !== pid);
           state.redemptions = state.redemptions.filter((r) => r.player_id !== pid);
+          state.selectedPlayerIds.delete(pid);
           toast(`${target.nickname} silindi.`, "success");
           renderAll();
         } catch (err) {
@@ -1246,6 +1313,67 @@
     // Üst çubuk & filtreler
     document.getElementById("btnRefresh").onclick = () => loadAllData();
     document.getElementById("btnAddPlayer").onclick = () => openPlayerModal(null);
+
+    document.getElementById("btnSelectFiltered").onclick = () => {
+      const filtered = getFilteredPlayers();
+      const allSel = filtered.length > 0 && filtered.every((p) => state.selectedPlayerIds.has(p.player_id));
+      if (allSel) filtered.forEach((p) => state.selectedPlayerIds.delete(p.player_id));
+      else filtered.forEach((p) => state.selectedPlayerIds.add(p.player_id));
+      renderPlayers(computeStats());
+    };
+
+    document.getElementById("btnBulkClear").onclick = () => {
+      state.selectedPlayerIds.clear();
+      renderPlayers(computeStats());
+    };
+
+    document.getElementById("bulkStateForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const ids = [...state.selectedPlayerIds];
+      if (!ids.length) return;
+      const newState = document.getElementById("bulkStateInput").value.trim();
+      if (!/^\d+$/.test(newState)) {
+        toast("State sadece rakamlardan oluşmalıdır.", "error");
+        return;
+      }
+      if (!confirm(`Seçili ${ids.length} oyuncunun State bilgisini "${newState}" olarak güncellemek istiyor musunuz?`)) return;
+
+      const btn = document.getElementById("btnBulkApplyState");
+      btn.disabled = true;
+      btn.textContent = "Güncelleniyor…";
+      try {
+        const { error } = await sb.from("players").update({ state: newState }).in("player_id", ids);
+        if (error) throw error;
+        state.selectedPlayerIds.clear();
+        document.getElementById("bulkStateInput").value = "";
+        await loadAllData({ silent: true });
+        toast(`${ids.length} oyuncunun eyaleti S${newState} olarak güncellendi.`, "success");
+      } catch (err) {
+        toast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "State Güncelle";
+      }
+    };
+
+    const bulkSetActive = async (nextActive) => {
+      const ids = [...state.selectedPlayerIds];
+      if (!ids.length) return;
+      const label = nextActive ? "aktif" : "pasif";
+      if (!confirm(`Seçili ${ids.length} oyuncuyu ${label} yapmak istiyor musunuz?`)) return;
+      try {
+        const { error } = await sb.from("players").update({ active: nextActive }).in("player_id", ids);
+        if (error) throw error;
+        state.selectedPlayerIds.clear();
+        await loadAllData({ silent: true });
+        toast(`${ids.length} oyuncu ${label} yapıldı.`, "success");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    };
+
+    document.getElementById("btnBulkActivate").onclick = () => bulkSetActive(true);
+    document.getElementById("btnBulkDeactivate").onclick = () => bulkSetActive(false);
 
     document.getElementById("playerSearch").oninput = () => renderPlayers(computeStats());
     document.getElementById("playerStatusFilter").onchange = () => renderPlayers(computeStats());

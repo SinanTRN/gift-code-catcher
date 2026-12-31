@@ -211,7 +211,23 @@
             </select>
           </div>
           <div class="toolbar-right">
+            <button id="btnSelectFiltered" class="btn btn-secondary btn-sm" type="button">Tümünü Seç</button>
             <button id="btnAddPlayer" class="btn btn-primary" type="button">+ Yeni Oyuncu Ekle</button>
+          </div>
+        </div>
+
+        <div id="bulkPlayersBar" class="bulk-bar hidden">
+          <div class="bulk-bar-left">
+            <span id="bulkSelectedCount" class="pill pill-info">0 seçili</span>
+            <form id="bulkStateForm" class="bulk-state-form">
+              <input id="bulkStateInput" type="text" inputmode="numeric" pattern="[0-9]+" placeholder="Yeni State (örn: 2950)" required />
+              <button id="btnBulkApplyState" type="submit" class="btn btn-primary btn-sm">State Güncelle</button>
+            </form>
+          </div>
+          <div class="bulk-bar-right">
+            <button id="btnBulkActivate" type="button" class="btn btn-secondary btn-xs">Aktif Yap</button>
+            <button id="btnBulkDeactivate" type="button" class="btn btn-secondary btn-xs">Pasif Yap</button>
+            <button id="btnBulkClear" type="button" class="btn btn-danger-outline btn-xs">Seçimi Temizle</button>
           </div>
         </div>
 
