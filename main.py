@@ -917,6 +917,7 @@ def classify_redeem_detailed(visible_text="", api_response=None):
     raw_message = " — ".join(raw_parts)
 
     combined = f"{visible_clean} {api_msg}".lower().strip()
+    api_msg_norm = api_msg.upper().rstrip(".")
 
     # 1. HTTP hız limiti / sunucu hatası
     if http_status in (429, 502, 503, 504):
@@ -927,78 +928,28 @@ def classify_redeem_detailed(visible_text="", api_response=None):
             "global_dead": False,
         }
 
-    # 2. Bilinen Century Games API err_code kodları
-    if api_err is not None:
-        try:
-            err_int = int(api_err)
-        except Exception:
-            err_int = None
+    # 2. Metin tabanlı sınıflandırma (görünür modal/toast + API msg) ÖNCELİKLİDİR
+    # Böylece sayısal err_code tahminleri gerçek mesajı asla ezemez.
+    if any(k in combined for k in [
+        "timeout retry",
+        "server busy",
+        "system busy",
+        "too many requests",
+        "too frequent",
+        "frequent operation",
+        "frequently",
+        "try again later",
+        "please wait",
+        "network error",
+        "request timeout",
+    ]):
+        return {
+            "status": "rate_limit",
+            "reason": "Sunucu yoğun veya çok sık istek engeli — tekrar denenecek.",
+            "raw_message": raw_message,
+            "global_dead": False,
+        }
 
-        if err_int == 20000:
-            return {
-                "status": "success",
-                "reason": "Ödül başarıyla kullanıldı.",
-                "raw_message": raw_message,
-                "global_dead": False,
-            }
-        if err_int == 40008:
-            return {
-                "status": "used",
-                "reason": "Bu hesap bu kodu daha önce kullanmış.",
-                "raw_message": raw_message,
-                "global_dead": False,
-            }
-        if err_int == 40011:
-            return {
-                "status": "same_type",
-                "reason": "Bu hesap aynı seri/türden başka bir kodu zaten kullanmış (SAME TYPE EXCHANGE).",
-                "raw_message": raw_message,
-                "global_dead": False,
-            }
-        if err_int in (40003, 40004):
-            return {
-                "status": "player_error",
-                "reason": "Oyuncu ID veya State bilgisi hatalı / karakter bulunamadı.",
-                "raw_message": raw_message,
-                "global_dead": False,
-            }
-        if err_int == 40007:
-            return {
-                "status": "code_error",
-                "reason": "Kodun süresi dolmuş veya henüz aktif değil (TIME ERROR).",
-                "raw_message": raw_message,
-                "global_dead": True,
-            }
-        if err_int == 40014:
-            return {
-                "status": "code_error",
-                "reason": "Kod geçersiz veya bulunamadı (CDK NOT FOUND).",
-                "raw_message": raw_message,
-                "global_dead": True,
-            }
-        if err_int == 40005:
-            return {
-                "status": "code_error",
-                "reason": "Kodun genel kullanım limiti dolmuş.",
-                "raw_message": raw_message,
-                "global_dead": True,
-            }
-        if err_int == 40009:
-            return {
-                "status": "rate_limit",
-                "reason": "Sunucu yoğun / zaman aşımı (TIMEOUT RETRY).",
-                "raw_message": raw_message,
-                "global_dead": False,
-            }
-        if err_int == 40100 or err_int == 40101 or err_int == 40103:
-            return {
-                "status": "captcha_required",
-                "reason": "Doğrulama (captcha) istendi — otomatik atlandı.",
-                "raw_message": raw_message,
-                "global_dead": False,
-            }
-
-    # 3. Metin tabanlı sınıflandırma (görünür modal/toast + API msg)
     if any(k in combined for k in ["same type exchange", "same type of gift", "similar gift code", "same batch"]):
         return {
             "status": "same_type",
@@ -1034,26 +985,6 @@ def classify_redeem_detailed(visible_text="", api_response=None):
         return {
             "status": "player_error",
             "reason": "Oyuncu ID veya State bilgisi hatalı.",
-            "raw_message": raw_message,
-            "global_dead": False,
-        }
-
-    if any(k in combined for k in [
-        "timeout retry",
-        "server busy",
-        "system busy",
-        "too many requests",
-        "too frequent",
-        "frequent operation",
-        "frequently",
-        "try again later",
-        "please wait",
-        "network error",
-        "request timeout",
-    ]):
-        return {
-            "status": "rate_limit",
-            "reason": "Sunucu yoğun veya çok sık istek engeli — tekrar denenecek.",
             "raw_message": raw_message,
             "global_dead": False,
         }
@@ -1132,7 +1063,7 @@ def classify_redeem_detailed(visible_text="", api_response=None):
         "claim the rewards",
         "sent to your mail",
         "in-game mail",
-    ]) or (api_msg.upper() == "RECEIVED" and api_code == 0):
+    ]) or (api_msg_norm == "RECEIVED" and api_code == 0):
         return {
             "status": "success",
             "reason": "Ödül başarıyla kullanıldı.",
@@ -1140,13 +1071,84 @@ def classify_redeem_detailed(visible_text="", api_response=None):
             "global_dead": False,
         }
 
-    if api_msg.upper() == "RECEIVED" and api_code not in (None, 0):
+    if api_msg_norm == "RECEIVED" and api_code not in (None, 0):
         return {
             "status": "used",
             "reason": "Bu hesap bu kodu daha önce kullanmış (RECEIVED).",
             "raw_message": raw_message,
             "global_dead": False,
         }
+
+    # 3. Sayısal Century Games API err_code yedek kontrolü (metin eşleşmediyse)
+    if api_err is not None:
+        try:
+            err_int = int(api_err)
+        except Exception:
+            err_int = None
+
+        if err_int == 20000:
+            return {
+                "status": "success",
+                "reason": "Ödül başarıyla kullanıldı.",
+                "raw_message": raw_message,
+                "global_dead": False,
+            }
+        if err_int == 40008:
+            return {
+                "status": "used",
+                "reason": "Bu hesap bu kodu daha önce kullanmış.",
+                "raw_message": raw_message,
+                "global_dead": False,
+            }
+        if err_int == 40011:
+            return {
+                "status": "same_type",
+                "reason": "Bu hesap aynı seri/türden başka bir kodu zaten kullanmış (SAME TYPE EXCHANGE).",
+                "raw_message": raw_message,
+                "global_dead": False,
+            }
+        if err_int in (40004, 40009):
+            return {
+                "status": "rate_limit",
+                "reason": "Sunucu yoğun / zaman aşımı (TIMEOUT RETRY).",
+                "raw_message": raw_message,
+                "global_dead": False,
+            }
+        if err_int == 40003:
+            return {
+                "status": "player_error",
+                "reason": "Oyuncu ID veya State bilgisi hatalı / karakter bulunamadı.",
+                "raw_message": raw_message,
+                "global_dead": False,
+            }
+        if err_int == 40007:
+            return {
+                "status": "code_error",
+                "reason": "Kodun süresi dolmuş veya henüz aktif değil (TIME ERROR).",
+                "raw_message": raw_message,
+                "global_dead": True,
+            }
+        if err_int == 40014:
+            return {
+                "status": "code_error",
+                "reason": "Kod geçersiz veya bulunamadı (CDK NOT FOUND).",
+                "raw_message": raw_message,
+                "global_dead": True,
+            }
+        if err_int == 40005:
+            return {
+                "status": "code_error",
+                "reason": "Kodun genel kullanım limiti dolmuş.",
+                "raw_message": raw_message,
+                "global_dead": True,
+            }
+        if err_int in (40100, 40101, 40103):
+            return {
+                "status": "captcha_required",
+                "reason": "Doğrulama (captcha) istendi — otomatik atlandı.",
+                "raw_message": raw_message,
+                "global_dead": False,
+            }
 
     if "used" in combined:
         return {
