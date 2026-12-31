@@ -30,6 +30,11 @@ on:
         required: false
         default: ''
         type: string
+      source:
+        description: 'Tetikleyici kaynağı (panel veya boş)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read # Tüm veriler Supabase'de saklanır; repoya yazma izni gerekmez
@@ -67,4 +72,6 @@ jobs:
           DISPATCH_ACTION: ${{ inputs.action || 'auto' }}
           DISPATCH_CODE: ${{ inputs.code || '' }}
           DISPATCH_PLAYER_ID: ${{ inputs.player_id || '' }}
+          DISPATCH_SOURCE: ${{ inputs.source || '' }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: python main.py

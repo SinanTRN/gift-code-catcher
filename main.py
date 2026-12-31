@@ -1821,6 +1821,8 @@ def main():
     dispatch_action = (os.environ.get("DISPATCH_ACTION") or "auto").strip().lower()
     dispatch_code = (os.environ.get("DISPATCH_CODE") or "").strip()
     dispatch_player_id = (os.environ.get("DISPATCH_PLAYER_ID") or "").strip()
+    dispatch_source = (os.environ.get("DISPATCH_SOURCE") or "").strip().lower()
+    github_event = (os.environ.get("GITHUB_EVENT_NAME") or "").strip().lower()
 
     source_label = "Supabase" if use_supabase() else "Yerel JSON"
     print(f"Whiteout Survival Otomatik Bot Başladı... (mod: {dispatch_action}, kaynak: {source_label})")
@@ -1929,16 +1931,23 @@ def main():
     else:
         print("Sitede yeni kod ve bekleyen tekrar deneme yok.")
 
-    # Çalışma kaydını history.json'a işle (her saat commit gürültüsü yaratmamak için
-    # yalnızca anlamlı bir değişiklik olduğunda veya history.json ilk kez oluşuyorsa kaydet)
-    site_codes_changed = bool(current_codes and current_codes != prev_site_codes)
+    # Supabase modunda her saatlik cron kontrolünü kaydet ki panelde canlı takip edilebilsin.
+    # Yerel JSON modunda yalnızca anlamlı değişiklikte kaydet.
+    site_codes_changed = bool(current_codes and set(current_codes) != set(prev_site_codes))
     had_activity = bool(
-        new_codes or pending_retries or added_players or site_codes_changed or (not use_supabase() and not os.path.exists(HISTORY_FILE))
+        use_supabase() or new_codes or pending_retries or added_players or site_codes_changed or not os.path.exists(HISTORY_FILE)
     )
     if had_activity:
+        if dispatch_source == "panel":
+            auto_trigger = "manual_auto"
+        elif github_event == "schedule":
+            auto_trigger = "github_schedule"
+        else:
+            auto_trigger = "cron"
+
         append_run(history, {
             "id": started_at,
-            "trigger": "scheduled",
+            "trigger": auto_trigger,
             "started_at": started_at,
             "finished_at": utc_now_iso(),
             "scraped_codes": current_codes,

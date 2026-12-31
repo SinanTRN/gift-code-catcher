@@ -259,11 +259,25 @@
 
       <!-- 4. ÇALIŞMA GEÇMİŞİ -->
       <section id="tab-runs" class="tab-panel">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="segmented" role="group" aria-label="Çalışma filtresi">
+              <button type="button" class="seg-btn active" data-runs-filter="all">Tümü</button>
+              <button type="button" class="seg-btn" data-runs-filter="active">Kod İşlenenler</button>
+              <button type="button" class="seg-btn" data-runs-filter="cron">Cron</button>
+              <button type="button" class="seg-btn" data-runs-filter="manual">Panel / Manuel</button>
+            </div>
+          </div>
+          <div class="toolbar-right">
+            <span id="runsCountLabel" class="muted small"></span>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <div>
               <h2>Bot Çalışma Günlüğü</h2>
-              <p class="muted small">Supabase <code>runs</code> tablosundan son 50 çalışma</p>
+              <p class="muted small">Saatlik cron kontrolleri ve manuel tetiklemeler</p>
             </div>
           </div>
           <div id="runsHistoryWrap" class="table-wrap">

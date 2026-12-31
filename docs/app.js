@@ -28,7 +28,10 @@
   };
 
   const TRIGGER_LABELS = {
+    cron: "Saatlik Cron",
+    github_schedule: "GitHub Zamanlayıcı",
     scheduled: "Saatlik / Otomatik",
+    manual_auto: "Panelden Tarama",
     manual_redeem: "Manuel Kod Denemesi",
     manual_retry: "Manuel Tekrar Deneme",
     catchup_player: "Yeni Oyuncu Aktif Kodları",
@@ -47,6 +50,7 @@
     activeDetail: null,
     codesViewMode: "cards",
     expandedCodes: new Set(),
+    runsFilter: "all",
   };
 
   function renderStatChips({ success = 0, used = 0, pending = 0, failed = 0, emptyText = "Kayıt yok" } = {}) {
@@ -171,7 +175,7 @@
         sb.from("players").select("*").order("created_at", { ascending: true }).order("player_id", { ascending: true }),
         sb.from("codes").select("*").order("last_seen_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }),
         sb.from("redemptions").select("*"),
-        sb.from("runs").select("*").order("started_at", { ascending: false }).limit(50),
+        sb.from("runs").select("*").order("started_at", { ascending: false }).limit(100),
       ]);
 
       if (playersRes.error) throw playersRes.error;
@@ -1009,9 +1013,30 @@
 
   function renderRunsHistory() {
     const wrap = document.getElementById("runsHistoryWrap");
-    if (!state.runs.length) {
-      wrap.innerHTML = `<div class="empty-state">Henüz kayıtlı çalışma yok. Bir sonraki bot çalışmasında burada görünecektir.</div>`;
+    const countLabel = document.getElementById("runsCountLabel");
+    document.querySelectorAll("[data-runs-filter]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.runsFilter === state.runsFilter);
+    });
+
+    const filteredRuns = state.runs.filter((run) => {
+      const hasCodes = (run.processed_codes || []).length > 0 || (run.retried_count || 0) > 0;
+      const trig = run.trigger || "scheduled";
+      if (state.runsFilter === "active") return hasCodes;
+      if (state.runsFilter === "cron") return ["cron", "github_schedule", "scheduled"].includes(trig);
+      if (state.runsFilter === "manual") return ["manual_auto", "manual_redeem", "manual_retry", "catchup_player"].includes(trig);
+      return true;
+    });
+
+    countLabel.textContent = `${filteredRuns.length} / ${state.runs.length} kayıt`;
+
+    if (!filteredRuns.length) {
+      wrap.innerHTML = `<div class="empty-state">Bu filtreye uyan çalışma kaydı bulunamadı.</div>`;
       return;
+    }
+
+    function triggerPillClass(trig) {
+      if (["manual_auto", "manual_redeem", "manual_retry", "catchup_player"].includes(trig)) return "pill-purple";
+      return "pill-info";
     }
 
     wrap.innerHTML = `
@@ -1026,32 +1051,34 @@
           </tr>
         </thead>
         <tbody>
-          ${state.runs.map((run) => {
+          ${filteredRuns.map((run) => {
             const s = run.summary || {};
-            const processed = (run.processed_codes || []).map((c) => `<code>${esc(c)}</code>`).join(", ") || "—";
+            const processed = (run.processed_codes || []).map((c) => `<code>${esc(c)}</code>`).join(", ") || `<span class="muted">Yeni kod yok</span>`;
+            const emptyLbl = (run.processed_codes || []).length ? "İşlem yok" : "Yeni kod yok";
             return `
               <tr>
                 <td>
                   <div>${formatDate(run.finished_at || run.started_at)}</div>
                   <div class="small muted">${relativeTime(run.finished_at || run.started_at)}</div>
                 </td>
-                <td><span class="pill pill-info">${esc(TRIGGER_LABELS[run.trigger] || run.trigger || "—")}</span></td>
+                <td><span class="pill ${triggerPillClass(run.trigger)}">${esc(TRIGGER_LABELS[run.trigger] || run.trigger || "—")}</span></td>
                 <td>${processed}</td>
                 <td class="mono">${run.retried_count || 0}</td>
-                <td>${renderStatChips({ success: s.success || 0, used: s.used || 0, pending: s.retryable || 0, failed: s.failed || 0, emptyText: "İşlem yok" })}</td>
+                <td>${renderStatChips({ success: s.success || 0, used: s.used || 0, pending: s.retryable || 0, failed: s.failed || 0, emptyText: emptyLbl })}</td>
               </tr>
             `;
           }).join("")}
         </tbody>
       </table>
       <div class="mobile-card-list">
-        ${state.runs.map((run) => {
+        ${filteredRuns.map((run) => {
           const s = run.summary || {};
-          const processed = (run.processed_codes || []).map((c) => `<span class="code-chip" style="cursor:default;padding:2px 7px;font-size:11.5px">${esc(c)}</span>`).join(" ") || `<span class="muted small">Kod yok</span>`;
+          const processed = (run.processed_codes || []).map((c) => `<span class="code-chip" style="cursor:default;padding:2px 7px;font-size:11.5px">${esc(c)}</span>`).join(" ") || `<span class="muted small">Yeni kod bulunmadı</span>`;
+          const emptyLbl = (run.processed_codes || []).length ? "İşlem yok" : "Yeni kod yok";
           return `
             <div class="m-card">
               <div class="m-card-top">
-                <span class="pill pill-info">${esc(TRIGGER_LABELS[run.trigger] || run.trigger || "—")}</span>
+                <span class="pill ${triggerPillClass(run.trigger)}">${esc(TRIGGER_LABELS[run.trigger] || run.trigger || "—")}</span>
                 <span class="small muted">${relativeTime(run.finished_at || run.started_at)}</span>
               </div>
               <div class="m-card-meta">
@@ -1059,7 +1086,7 @@
                 ${run.retried_count ? `<span>· ${run.retried_count} tekrar</span>` : ""}
               </div>
               <div style="display:flex;flex-wrap:wrap;gap:5px;">${processed}</div>
-              <div>${renderStatChips({ success: s.success || 0, used: s.used || 0, pending: s.retryable || 0, failed: s.failed || 0, emptyText: "İşlem yok" })}</div>
+              <div>${renderStatChips({ success: s.success || 0, used: s.used || 0, pending: s.retryable || 0, failed: s.failed || 0, emptyText: emptyLbl })}</div>
             </div>
           `;
         }).join("")}
@@ -1234,6 +1261,12 @@
       state.codesViewMode = "matrix";
       renderMatrix(computeStats());
     };
+    document.querySelectorAll("[data-runs-filter]").forEach((btn) => {
+      btn.onclick = () => {
+        state.runsFilter = btn.dataset.runsFilter;
+        renderRunsHistory();
+      };
+    });
 
     // Manuel kod formu
     document.getElementById("manualRedeemForm").onsubmit = async (e) => {
